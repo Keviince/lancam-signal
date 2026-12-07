@@ -4,7 +4,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $dist = New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot 'dist') -Force
 $destination = Join-Path $dist.FullName 'LanCam-Signal-Docker.zip'
 $tempFile = Join-Path $dist.FullName ([guid]::NewGuid().ToString('N') + '.zip')
-$files = @('.dockerignore', '.env.example', 'README.md', 'README.en.md', 'Dockerfile', 'compose.yaml', 'package.json', 'package-lock.json', 'server.mjs', 'protocol.mjs')
+$files = @('.dockerignore', '.env.example', 'README.md', 'README.en.md', 'Dockerfile', 'compose.yaml', 'compose.image.yaml', 'package.json', 'package-lock.json', 'server.mjs', 'protocol.mjs')
 
 try {
     $archive = [IO.Compression.ZipFile]::Open($tempFile, [IO.Compression.ZipArchiveMode]::Create)

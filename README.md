@@ -15,8 +15,8 @@ flowchart LR
 
 ## 开始之前
 
-- 一台装有 Docker 的服务器或小主机，运行信令服务。镜像支持 Linux 的 `amd64` 和 `arm64`。
-- 一个手机和电脑都能打开的 HTTPS 域名，例如 `signal.example.com`。下文用 Caddy 把这个域名的请求转发给 Docker。
+- 一台装有 Docker 和 Docker Compose 的服务器或小主机。镜像支持 Linux 的 `amd64` 和 `arm64`。
+- 一个手机和电脑都能打开的 HTTPS 域名，例如 `signal.example.com`。下文用 Nginx 把这个域名的请求转发给 Docker。
 - 一台已安装新版 LanCam 的 Windows 11 电脑，以及一部能和电脑在局域网内互通的手机或平板。
 
 ## 部署并扫码
@@ -35,27 +35,53 @@ docker run --rm node:22-alpine node -p "require('node:crypto').randomBytes(32).t
 HOST_KEY=在这里粘贴刚生成的密钥
 ```
 
-### 2. 启动信令容器
+### 2. 用 Docker Compose 启动信令容器
 
-在保存了 `.env` 的目录运行下列命令。这里用 `v0.1.0` 举例，可替换为你要安装的镜像标签。 [查看镜像版本](https://github.com/users/Keviince/packages/container/package/lancam-signal)
+下载 [compose.image.yaml](compose.image.yaml)，放在 `.env` 同一个目录里。打开终端进入该目录，运行下面的命令。Compose 会从 GitHub 下载镜像并在后台启动。
 
 ```sh
-docker run -d --name lancam-signal --restart unless-stopped --init --read-only --env-file .env -p 127.0.0.1:9080:8080 ghcr.io/keviince/lancam-signal:v0.1.0
+docker compose -f compose.image.yaml up -d
+docker compose -f compose.image.yaml ps
 ```
 
-用 `docker ps --filter name=lancam-signal` 检查容器是否为 `Up`。容器的入口映射到主机的 `127.0.0.1:9080`，供下一步的 HTTPS 反代访问。
+看到容器状态为 `Up` 后，默认可从 Docker 主机的 `127.0.0.1:9080` 访问服务。配置默认使用 `v0.1.0`，要使用其他镜像版本，可在 `.env` 中设置 `LANCAM_SIGNAL_VERSION` 后再次运行启动命令。 [查看镜像版本](https://github.com/users/Keviince/packages/container/package/lancam-signal)
 
-### 3. 接入 HTTPS 域名
+### 3. 用 Nginx 接入 HTTPS 域名
 
-如果 Caddy 和信令容器运行在同一台主机上，把以下配置加到 Caddyfile。将 `signal.example.com` 换成你的域名。用 Caddy 自动获取公开证书时，把域名解析到 Caddy 所在主机，并让外部可以访问其 TCP 80 和 443 端口。 [Caddy HTTPS 入门](https://caddyserver.com/docs/quick-starts/https)
+将域名解析到 Nginx 主机，准备好手机和 Windows 都信任的证书，并让两端能访问该主机的 TCP 443 端口。把下面的示例保存为 `/etc/nginx/conf.d/lancam-signal.conf`，前提是主配置在 `http` 块内加载了这个目录。将 `signal.example.com` 和两个证书文件路径改成你的实际值。 [Nginx HTTPS 配置](https://nginx.org/en/docs/http/configuring_https_servers.html)
 
-```caddyfile
-signal.example.com {
-    reverse_proxy 127.0.0.1:9080
+```nginx
+map $http_upgrade $lancam_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    server_name signal.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/signal.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/signal.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:9080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $lancam_connection_upgrade;
+        proxy_read_timeout 120s;
+    }
 }
 ```
 
-已有 HTTPS 反代也可以使用。保留原始请求路径，让 `/signal` 支持 WebSocket 升级，并把 `/signal/` 下的网页请求转发到同一个容器。反代也在 Docker 中时，可以让两个容器加入同一个 Docker 网络，上游填写 `http://lancam-signal:8080`。
+在 Nginx 主机上检查并重新加载配置。
+
+```sh
+sudo nginx -t
+sudo nginx -s reload
+```
+
+这个配置将 `/signal` 的 WebSocket 和 `/signal/` 下的网页请求转发给同一个容器，并保留原始路径。如果 Nginx 也在 Docker 里，让两个容器加入同一个 Docker 网络，再把 `proxy_pass` 的地址改成 `http://lancam-signal:8080`。 [Nginx WebSocket 转发](https://nginx.org/en/docs/http/websocket.html)
 
 ### 4. 在 Windows 上配对
 
@@ -72,6 +98,17 @@ signal.example.com {
 | 网页打开了，但 Windows 没有画面 | 检查浏览器的相机权限，并确认手机和 Windows 可以在局域网内互相访问。访客 Wi-Fi 可能会隔离设备。 |
 
 ## 其他运行方式
+
+<details>
+<summary>用 docker run 启动已发布镜像</summary>
+
+在 `.env` 所在目录运行下面的命令，然后从第 3 步配置 HTTPS。
+
+```sh
+docker run -d --name lancam-signal --restart unless-stopped --init --read-only --env-file .env -p 127.0.0.1:9080:8080 ghcr.io/keviince/lancam-signal:v0.1.0
+```
+
+</details>
 
 <details>
 <summary>用 Docker Compose 从源码构建</summary>

@@ -15,8 +15,8 @@ The phone opens the page on the signal server's domain. LanCam on Windows suppli
 
 ## Before you start
 
-- A server or small computer with Docker to run the signal service. Images are available for Linux on `amd64` and `arm64`.
-- An HTTPS hostname that both the phone and PC can reach, such as `signal.example.com`. The steps below use Caddy to forward requests from that hostname to Docker.
+- A server or small computer with Docker and Docker Compose. Images are available for Linux on `amd64` and `arm64`.
+- An HTTPS hostname that both the phone and PC can reach, such as `signal.example.com`. The steps below use Nginx to forward requests from that hostname to Docker.
 - A Windows 11 PC with an up-to-date LanCam app, and a phone or tablet that can reach the PC over the local network.
 
 ## Set up and pair
@@ -35,27 +35,53 @@ Create a plain text file named `.env` in the current directory. Paste the genera
 HOST_KEY=paste_your_generated_key_here
 ```
 
-### 2. Start the signal container
+### 2. Start the signal container with Docker Compose
 
-Run the following command from the directory containing `.env`. This example uses `v0.1.0`. Replace it with the image tag you want to install. [Browse image versions](https://github.com/users/Keviince/packages/container/package/lancam-signal)
+Download [compose.image.yaml](compose.image.yaml) and put it next to `.env`. Open a terminal in that directory and run the following commands. Compose pulls the published image from GitHub and starts it in the background.
 
 ```sh
-docker run -d --name lancam-signal --restart unless-stopped --init --read-only --env-file .env -p 127.0.0.1:9080:8080 ghcr.io/keviince/lancam-signal:v0.1.0
+docker compose -f compose.image.yaml up -d
+docker compose -f compose.image.yaml ps
 ```
 
-Run `docker ps --filter name=lancam-signal` and check that the container is `Up`. Docker makes the service available at `127.0.0.1:9080` for the HTTPS reverse proxy in the next step.
+When the container is `Up`, the service is available at `127.0.0.1:9080` on the Docker host by default. The configuration uses `v0.1.0`. To use another image version, set `LANCAM_SIGNAL_VERSION` in `.env` and run the startup command again. [Browse image versions](https://github.com/users/Keviince/packages/container/package/lancam-signal)
 
-### 3. Set up the HTTPS hostname
+### 3. Configure HTTPS in Nginx
 
-If Caddy and the signal container run on the same host, add the configuration below to your Caddyfile. Replace `signal.example.com` with your hostname. For Caddy to obtain a publicly trusted certificate with its standard setup, point the hostname to the Caddy host and make its TCP ports 80 and 443 reachable from the internet. [Caddy HTTPS quick-start](https://caddyserver.com/docs/quick-starts/https)
+Point your hostname at the Nginx host, obtain a certificate trusted by the phone and Windows, and make TCP port 443 reachable from both devices. Save the example below as `/etc/nginx/conf.d/lancam-signal.conf` if your main configuration includes that directory inside its `http` block. Replace `signal.example.com` and the two certificate paths with your own. [Nginx HTTPS configuration](https://nginx.org/en/docs/http/configuring_https_servers.html)
 
-```caddyfile
-signal.example.com {
-    reverse_proxy 127.0.0.1:9080
+```nginx
+map $http_upgrade $lancam_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    server_name signal.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/signal.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/signal.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:9080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $lancam_connection_upgrade;
+        proxy_read_timeout 120s;
+    }
 }
 ```
 
-You can also use an existing HTTPS reverse proxy. Preserve the request paths, allow WebSocket upgrades at `/signal`, and forward page requests under `/signal/` to the same container. If the proxy also runs in Docker, put both containers on a shared Docker network and use `http://lancam-signal:8080` as the upstream.
+Check and reload the configuration on the Nginx host.
+
+```sh
+sudo nginx -t
+sudo nginx -s reload
+```
+
+This configuration forwards WebSocket connections at `/signal` and page requests under `/signal/` to the same container and preserves the original paths. If Nginx also runs in Docker, attach both containers to a shared Docker network and change the `proxy_pass` address to `http://lancam-signal:8080`. [Nginx WebSocket proxying](https://nginx.org/en/docs/http/websocket.html)
 
 ### 4. Pair in the Windows app
 
@@ -72,6 +98,17 @@ You can also use an existing HTTPS reverse proxy. Preserve the request paths, al
 | The page loads but no video appears in Windows | Check camera permission in the browser and make sure the phone and Windows can reach each other on the local network. Guest Wi-Fi can isolate devices. |
 
 ## Other ways to run the service
+
+<details>
+<summary>Start the published image with docker run</summary>
+
+Run the following command from the directory containing `.env`, then continue with the HTTPS setup in step 3.
+
+```sh
+docker run -d --name lancam-signal --restart unless-stopped --init --read-only --env-file .env -p 127.0.0.1:9080:8080 ghcr.io/keviince/lancam-signal:v0.1.0
+```
+
+</details>
 
 <details>
 <summary>Build from source with Docker Compose</summary>
