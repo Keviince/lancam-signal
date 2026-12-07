@@ -1,0 +1,13 @@
+{
+  "name": "lancam-signal",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "8.22.2"
+  }
+}

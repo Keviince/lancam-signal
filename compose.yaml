@@ -1,0 +1,10 @@
+services:
+  lancam-signal:
+    build: .
+    environment:
+      HOST_KEY: ${HOST_KEY:?Set HOST_KEY in .env}
+    ports:
+      - "${LANCAM_SIGNAL_BIND_IP:-127.0.0.1}:${LANCAM_SIGNAL_PORT:-9080}:8080"
+    init: true
+    read_only: true
+    restart: unless-stopped
