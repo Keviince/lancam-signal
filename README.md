@@ -59,3 +59,5 @@ signal.example.com {
 git tag v0.1.1
 git push origin v0.1.1
 ```
+
+如果需要重跑已有标签，可在仓库的 **Actions → Publish Docker image → Run workflow** 中填入版本号。
